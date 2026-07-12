@@ -42,7 +42,7 @@ INSTRUCTION = """\
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)
-    ap.add_argument("--base-url", default="http://10.42.6.14:11434/v1")
+    ap.add_argument("--base-url", default=os.getenv("OPENAI_BASE_URL", "http://localhost:11434/v1"))
     ap.add_argument("--limit", type=int, default=0, help="0 = все задачи")
     ap.add_argument("--max-steps", type=int, default=30)
     ap.add_argument("--exercises-dir", default=str(EXERCISES_DEFAULT))
