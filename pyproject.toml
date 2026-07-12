@@ -1,0 +1,21 @@
+[project]
+name = "nano-swe"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "evalplus>=0.3.1",
+    "openai>=2.40.0",
+    "python-dotenv>=1.2.2",
+    "rich>=15.0.0",
+    "ruff>=0.15.17",
+]
+
+[dependency-groups]
+dev = [
+    "icecream>=2.2.0",
+]
+
+[tool.ruff]
+line-length = 120
