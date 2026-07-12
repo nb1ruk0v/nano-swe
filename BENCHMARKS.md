@@ -40,10 +40,10 @@ base / plus pass@1:
 ```bash
 # temp = 0 (greedy, детерминированно):
 .venv/bin/evalplus.evaluate --model "<model>" --dataset humaneval \
-  --backend openai --base-url http://10.42.6.14:11434/v1 --greedy
+  --backend openai --base-url "$OPENAI_BASE_URL" --greedy
 # temp > 0 (сэмплирование):
 .venv/bin/evalplus.evaluate --model "<model>" --dataset humaneval \
-  --backend openai --base-url http://10.42.6.14:11434/v1 --temperature 0.4
+  --backend openai --base-url "$OPENAI_BASE_URL" --temperature 0.4
 ```
 Полный свип: `./temp_sweep.sh` (≈20 ч wall-clock на этом сервере — дорого).
 
@@ -164,7 +164,7 @@ base / plus pass@1, рядом — «модель сама» (Уровень 0, 
      `.venv/.../evalplus/provider/base.py` → `max_new_tokens=8192`. Слетит при переустановке.
   2. **`num_ctx`** (окно контекста: промпт + размышления + ответ). EvalPlus его по API НЕ шлёт (в
      `provider/openai.py` только `max_tokens`), поэтому при маленьком дефолте Ollama режет длинные размышления
-     ещё до кода. Поднимается **на стороне Ollama-сервера** (10.42.6.14), напр. `OLLAMA_CONTEXT_LENGTH` или
+     ещё до кода. Поднимается **на стороне Ollama-сервера**, напр. `OLLAMA_CONTEXT_LENGTH` или
      `PARAMETER num_ctx` в Modelfile — применяется ко всем запросам сразу.
   Менять оба лимита между прогонами нельзя — результаты станут несравнимыми (поэтому свип гнался с нуля).
   Для самого агента это НЕ проблема с контекстом: `src/model.py` шлёт `num_ctx=262144` и `max_tokens=8192`

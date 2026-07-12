@@ -11,7 +11,7 @@ load_dotenv()
 llm = make_chat(
     # base_url и api_key берутся из окружения (.env: OPENAI_BASE_URL / OPENAI_API_KEY)
     client=OpenAI(base_url=os.getenv("OPENAI_BASE_URL", "http://localhost:11434/v1")),
-    model_name="nemotron3:33b-ctx32k",
+    model_name=os.getenv("MODEL_NAME", "nemotron3:33b-ctx32k"),
 )
 agent = Agent(chat=llm)
 
