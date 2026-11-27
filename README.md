@@ -19,7 +19,7 @@ task ──► LLM ──► ```bash …``` ──► shell ──► exit code 
 
 - The system prompt (`src/agent.py`) constrains the model to reply with **exactly
   one** ` ```bash … ``` ` block per step, or the single word `DONE` when finished.
-- Each command runs via `subprocess.run(shell=True, timeout=60)` and the
+- Each command runs through `docker exec` in an isolated container and the
   `exit code / stdout / stderr` are appended to the conversation as the next
   observation.
 - The loop stops on `DONE` or after `max_steps` (default 50).
@@ -59,14 +59,71 @@ Configuration is read from `.env`:
 
 ## Usage
 
+Docker must be running. Build the shell environment once (rebuild after changing
+the Dockerfile):
+
 ```bash
-.venv/bin/python src/main.py
+docker build -t nano-swe-sandbox:local .
 ```
 
-`main.py` runs a demo task hardcoded near the bottom of the file — edit the
-`agent.run(command=...)` call to point the agent at your own task.
+Prepare a dedicated directory containing only the files the agent may read and
+modify. The launcher copies it; it never mounts your repository or home directory.
+For example, using the existing local task inputs:
+
+```bash
+.venv/bin/python scripts/run_task.py \
+  --input-dir runs/task-001/workspace \
+  --prompt-file runs/task-001/workspace/task.txt \
+  --max-steps 50
+```
+
+Alternatively pass `--prompt "Your task"`. The agent and LLM client run on the host
+and read `.env` as before. Only generated shell commands run in the container;
+the container receives neither API credentials nor network access.
+OpenRouter works through the host's normal internet connection: keep its base URL,
+API key and model in the existing `.env`. Disabling container networking does not
+disable the host-side LLM client.
+
+For ML tasks, resource limits and the command timeout are configurable:
+
+```bash
+.venv/bin/python scripts/run_task.py \
+  --input-dir runs/task-001/workspace \
+  --prompt-file runs/task-001/workspace/task.txt \
+  --cpus 4 --memory 6g --command-timeout 1800
+```
+
+These are the defaults. Additional options: `--pids-limit 1024`, `--tmp-size 1g`,
+`--shm-size 1g`, `--io-timeout 600`, `--max-export-gb 20`. The timeout is per shell
+command, not per task. CPU and RAM must fit within Docker's available resources;
+larger limits may require increasing the Docker VM allocation first.
+Configured limits are recorded in `run.json`.
+
+Each launch creates `runs/<timestamp>-<id>/` containing:
+
+- `prompt.txt`: the original task.
+- `agent.log`: agent console output and errors, flushed while the agent runs.
+- `run.json`: process status and any export/cleanup errors (not a correctness score).
+- `workspace/`: the resulting files, exported before container removal.
+
+The input directory stays unchanged. Logs are not exposed to the container.
+The launcher attempts export and cleanup on errors and Ctrl+C too. A machine crash
+or forced kill can bypass cleanup; workspace data is temporary and does not survive
+container and volume removal. Check `docker ps -a --filter name=nano-swe-` for
+leftover containers; use `docker rm -f -v <name>` to remove a stopped task and its
+anonymous volume when no longer needed.
+Export supports regular files and directories only; links and special files are
+rejected. Avoid leaving background writers running when the task finishes:
+files are exported from the live container, not from an atomic snapshot.
+Direct `src/main.py` execution requires a managed `NANO_SWE_CONTAINER`; there is
+no fallback to executing model commands in the host shell.
 
 ### Benchmarks
+
+The existing benchmark harnesses are retained, but are **not yet wired to this
+container lifecycle**. They need one sandbox per task, input copying and output
+export before scoring. The commands below are the historical interfaces, not
+working sandbox launch commands. Do not point all tasks at a single container.
 
 ```bash
 # HumanEval (writes solutions, then score with EvalPlus)
@@ -81,7 +138,31 @@ Both harnesses accept `--base-url` (defaults to `OPENAI_BASE_URL`). See
 
 ## ⚠️ Safety
 
-The agent executes **model-generated shell commands directly on your machine**
-(`shell=True`, 60 s timeout, no sandbox). Run it in a throwaway directory,
-VM, or container — never against anything you care about. Docker isolation for
-the SWE-bench harness is planned (Level 2).
+The sandbox runs as UID 10001 with no network, dropped capabilities, no privilege
+escalation, a read-only root filesystem and no host mounts or Docker socket.
+Default limits: 4 CPUs, 6 GiB RAM (no extra swap), 1024 processes/threads,
+1 GiB temporary storage and 1 GiB shared memory. Temporary/shared memory usage
+counts toward the container memory limit. The workspace uses a separate anonymous
+Docker volume on disk, removed after export, so datasets do not occupy a tmpfs.
+There is no per-volume disk quota: keep sufficient free disk space for inputs,
+archives and exported results. The export limit is a check before extraction,
+not a disk quota. Install task dependencies in the Dockerfile before
+running; the default image only provides Python and basic shell utilities.
+
+Commands have a configurable 1800-second timeout inside the container, with a forced termination
+after another 5 seconds. This is not a whole-task deadline; detached processes
+can survive a command and are removed with the container. Output is currently
+captured in host memory, so this is a development sandbox, not a service for
+hostile users. Docker is not an absolute security boundary. Keep it updated and
+only copy non-sensitive task files. Common secret paths and symlinks are rejected,
+but arbitrary filenames cannot be reliably classified as secrets.
+
+Validation without calling a real model:
+
+```bash
+.venv/bin/python -m unittest discover -s tests -v
+RUN_DOCKER_TESTS=1 .venv/bin/python -m unittest discover -s tests -v
+```
+
+The second command needs the built image and uses a local mock LLM server to test
+the complete launcher, logging, file export and container cleanup.

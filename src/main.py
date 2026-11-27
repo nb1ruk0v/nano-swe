@@ -1,4 +1,6 @@
 import os
+import argparse
+from pathlib import Path
 
 from dotenv import load_dotenv
 from openai import OpenAI
@@ -6,18 +8,30 @@ from openai import OpenAI
 from agent import Agent
 from model import make_chat
 
-load_dotenv()
 
-llm = make_chat(
-    # base_url и api_key берутся из окружения (.env: OPENAI_BASE_URL / OPENAI_API_KEY)
-    client=OpenAI(base_url=os.getenv("OPENAI_BASE_URL", "http://localhost:11434/v1")),
-    model_name=os.getenv("MODEL_NAME", "nemotron3:33b-ctx32k"),
-)
-agent = Agent(chat=llm)
+def parse_args():
+    parser = argparse.ArgumentParser()
+    task = parser.add_mutually_exclusive_group(required=True)
+    task.add_argument("--prompt", help="текст задачи")
+    task.add_argument('--prompt-file', type=Path, help="Файл с текством задачи")
+    parser.add_argument("--max-steps", type=int, default=50)
+    return parser.parse_args()
 
-agent.run(
-    command="""
-        Прочитай src/agent.py. и предложи вариант улучшение промпта.
-        Результат запиши в файл prompt_nm.txt"
-    """
-)
+def main() -> None:
+    args = parse_args()
+    load_dotenv()
+    
+    prompt = (args.prompt if args.prompt is not None else args.prompt_file.read_text(encoding="utf-8"))
+    if not prompt.strip():
+        raise SystemExit("Текст задачи не должен быть пустым")
+    
+    llm = make_chat(
+        client=OpenAI(base_url=os.getenv("OPENAI_BASE_URL")),
+        model_name=os.getenv("MODEL_NAME"),
+    )
+    agent = Agent(chat=llm, max_steps=args.max_steps)
+    agent.run(command=prompt)
+    
+
+if __name__ == "__main__":
+    main()

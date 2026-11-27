@@ -28,3 +28,8 @@ bench/show_agent_log.py
 bench/run_humaneval_2m.sh
 bench/prompt_improved.txt
 temp_sweep.sh
+
+.claude
+
+# Local task inputs, logs and generated results
+runs/
