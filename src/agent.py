@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from time import perf_counter
 
 from openai.types.chat import (
     ChatCompletionMessageParam,
@@ -51,18 +52,22 @@ class Agent:
         self.msgs.append(msg)
 
     def run(self, command: str):
+        started_at = perf_counter()
+        started_at = perf_counter()
         self._add_msg("user", command)
         console.print(Panel(command, title="Command", border_style="cyan"))
 
-        for step in range(self.max_steps):
+        for step in range(1, self.max_steps + 1):
+            step_started_at = perf_counter()
             action = self.chat(self.msgs)
             self._add_msg("assistant", action)
 
             if self._is_done(action):
-                console.print(Panel(f"Task done in {step} steps", style="green"))
+                elapsed = perf_counter() - step_started_at
+                console.print(Panel(f"Шаг {step} · DONE · {elapsed:.2f} с", style="green"))
                 break
 
-            console.print(Rule(f"Шаг {step + 1}", style="dim"))
+            console.print(Rule(f"Шаг {step}", style="dim"))
             console.print(Markdown(action))  # bash-блок с подсветкой
 
             output = run(action)
@@ -75,5 +80,10 @@ class Agent:
                 )
             )
             self._add_msg("user", obs)
+            elapsed = perf_counter() - step_started_at
+            console.print(f"Шаг {step} · {elapsed:.2f} с")
         else:
-            console.print(Panel("Max steps exceeded", style="red"))
+            console.print(Panel(f"Достигнут лимит в {self.max_steps} шагов", style="red"))
+
+        total = perf_counter() - started_at
+        console.print(f"Общее время работы агента · {total:.2f} с")
