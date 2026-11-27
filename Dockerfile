@@ -1,5 +1,9 @@
 FROM python:3.14-slim
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN useradd --create-home --uid 10001 agent \
     && mkdir /workspace && chown agent:agent /workspace
 
@@ -9,6 +13,8 @@ RUN pip install --no-cache-dir \
     scipy \
     scikit-learn \
     matplotlib \
+    lightgbm \
+    xgboost \
     "catboost==1.2.10"
 
 USER agent

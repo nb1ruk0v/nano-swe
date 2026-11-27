@@ -56,6 +56,9 @@ class ContainerIntegrationTests(unittest.TestCase):
                     "test ! -e /var/run/docker.sock && "
                     "test ! -e /host-marker && "
                     "! touch /root-write 2>/dev/null && "
+                    "test $(cat /knowledge/reference.txt) = reference && "
+                    "! touch /knowledge/new-file 2>/dev/null && "
+                    "! sh -c 'echo changed > /knowledge/reference.txt' 2>/dev/null && "
                     "printf 'updated\\n' >> input.txt && "
                     "printf 'sandbox-ok\\n' | tee result.txt\n```"
                     if Handler.calls == 1
@@ -90,6 +93,9 @@ class ContainerIntegrationTests(unittest.TestCase):
                 source = root / "input"
                 source.mkdir()
                 (source / "input.txt").write_text("original\n")
+                knowledge = root / "knowledge"
+                knowledge.mkdir()
+                (knowledge / "reference.txt").write_text("reference\n")
                 env = dict(
                     os.environ,
                     OPENAI_BASE_URL=f"http://127.0.0.1:{server.server_port}/v1",
@@ -102,6 +108,8 @@ class ContainerIntegrationTests(unittest.TestCase):
                         str(REPO / "scripts/run_task.py"),
                         "--input-dir",
                         str(source),
+                        "--knowledge-dir",
+                        str(knowledge),
                         "--runs-dir",
                         str(root / "runs"),
                         "--prompt",
@@ -129,6 +137,8 @@ class ContainerIntegrationTests(unittest.TestCase):
                 self.assertEqual((run_dir / "workspace/result.txt").read_text(), "sandbox-ok\n")
                 self.assertEqual((run_dir / "workspace/input.txt").read_text(), "original\nupdated\n")
                 self.assertEqual((source / "input.txt").read_text(), "original\n")
+                self.assertEqual((knowledge / "reference.txt").read_text(), "reference\n")
+                self.assertFalse((knowledge / "new-file").exists())
                 self.assertIn("sandbox-ok", (run_dir / "agent.log").read_text())
                 metadata = json.loads((run_dir / "run.json").read_text())
                 self.assertEqual(metadata["exit_code"], 0)

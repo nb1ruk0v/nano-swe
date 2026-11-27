@@ -33,3 +33,6 @@ temp_sweep.sh
 
 # Local task inputs, logs and generated results
 runs/
+
+# /knowledge
+knowledge/

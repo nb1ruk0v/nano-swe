@@ -63,7 +63,10 @@ def export_output(name, output, max_export_gb=20, io_timeout=600):
             tar.extractall(output, members=members, filter="data")
 
 
-def container_args(name, image, *, memory="6g", cpus=4, pids_limit=1024, tmp_size="1g", shm_size="1g"):
+def container_args(
+    name, image, *, knowledge_dir=REPO / "knowledge",
+    memory="6g", cpus=4, pids_limit=1024, tmp_size="1g", shm_size="1g",
+):
     return [
         "run",
         "-d",
@@ -92,6 +95,8 @@ def container_args(name, image, *, memory="6g", cpus=4, pids_limit=1024, tmp_siz
         f"/tmp:rw,nosuid,nodev,size={tmp_size},mode=1777",
         "--mount",
         "type=volume,destination=/workspace",
+        "--mount",
+        f"type=bind,source={knowledge_dir},destination=/knowledge,readonly",
         image,
     ]
 
@@ -105,6 +110,10 @@ def main():
         "--input-dir", type=Path, required=True, help="Dedicated directory of task files; all contents are copied"
     )
     parser.add_argument("--runs-dir", type=Path, default=REPO / "runs")
+    parser.add_argument(
+        "--knowledge-dir", type=Path, default=REPO / "knowledge",
+        help="Directory mounted read-only at /knowledge (default: repository knowledge directory)",
+    )
     parser.add_argument("--image", default="nano-swe-sandbox:local")
     parser.add_argument("--max-steps", type=int, default=50)
     parser.add_argument("--memory", default="6g", help="RAM limit, Docker units (default: 6g); no extra swap")
@@ -116,6 +125,9 @@ def main():
     parser.add_argument("--io-timeout", type=int, default=600, help="Seconds per file transfer (default: 600)")
     parser.add_argument("--max-export-gb", type=int, default=20, help="Maximum extracted output in GiB (default: 20)")
     args = parser.parse_args()
+    knowledge_dir = args.knowledge_dir.resolve()
+    if not knowledge_dir.is_dir():
+        parser.error("--knowledge-dir должен быть существующим каталогом")
     source = args.input_dir.resolve(strict=True)
     if not source.is_dir():
         parser.error("--input-dir должен быть каталогом")
@@ -145,6 +157,7 @@ def main():
     prompt_path.write_text(prompt, encoding="utf-8")
     name = f"nano-swe-{run_id.lower()}"
     metadata = {"container": name, "image": args.image, "input_dir": str(source), "status": "starting"}
+    metadata["knowledge_dir"] = str(knowledge_dir)
     resources = {key: getattr(args, key) for key in ("memory", "cpus", "pids_limit", "tmp_size", "shm_size")}
     metadata["resources"] = dict(
         resources, command_timeout=args.command_timeout, io_timeout=args.io_timeout, max_export_gb=args.max_export_gb
@@ -153,7 +166,7 @@ def main():
     child = None
     exit_code = 1
     try:
-        docker(*container_args(name, args.image, **resources))
+        docker(*container_args(name, args.image, knowledge_dir=knowledge_dir, **resources))
         copy_input(source, name, args.io_timeout)
         env = dict(
             os.environ,

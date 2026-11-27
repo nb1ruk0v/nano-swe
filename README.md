@@ -67,7 +67,11 @@ docker build -t nano-swe-sandbox:local .
 ```
 
 Prepare a dedicated directory containing only the files the agent may read and
-modify. The launcher copies it; it never mounts your repository or home directory.
+modify. The launcher copies it into `/workspace`.
+The repository's `knowledge` directory is mounted read-only at `/knowledge`;
+use `--knowledge-dir /path/to/directory` to select another existing directory.
+Knowledge files are not included in the exported workspace. No image rebuild is needed
+when updating them on the host.
 For example, using the existing local task inputs:
 
 ```bash
