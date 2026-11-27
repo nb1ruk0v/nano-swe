@@ -38,10 +38,22 @@ SYSTEM_PROMPT = """
 
 class Agent:
     def __init__(self, chat: Callable, max_steps: int = 50, system_prompt: str | None = None) -> None:
+        if max_steps < 1:
+            raise ValueError("max_steps должен быть больше нуля")
+
         self.max_steps = max_steps
         self.chat = chat
+        prompt = (
+            (system_prompt or SYSTEM_PROMPT)
+            + "\n\nЛИМИТ ШАГОВ:\n"
+            + f"На задачу разрешено максимум {max_steps} вызовов модели.\n"
+            + "Каждый твой ответ, включая DONE, занимает один шаг.\n"
+            + "Перед каждым вызовом среда сообщает текущий шаг.\n"
+            + "Планируй выполнение и проверку с учётом оставшихся шагов.\n"
+            + "Отвечай DONE только если задача действительно выполнена и проверена."
+        )
         self.msgs: list[ChatCompletionMessageParam] = [
-            {"role": "system", "content": system_prompt or SYSTEM_PROMPT}
+            {"role": "system", "content": prompt}
         ]
 
     def _is_done(self, response: str) -> bool:
@@ -53,13 +65,19 @@ class Agent:
 
     def run(self, command: str):
         started_at = perf_counter()
-        started_at = perf_counter()
         self._add_msg("user", command)
         console.print(Panel(command, title="Command", border_style="cyan"))
 
         for step in range(1, self.max_steps + 1):
+            step_message: ChatCompletionMessageParam = {
+                "role": "user",
+                "content": (
+                    f"[Состояние выполнения] Сейчас шаг {step} из {self.max_steps}. "
+                    f"После текущего останется {self.max_steps - step} шагов."
+                ),
+            }
             step_started_at = perf_counter()
-            action = self.chat(self.msgs)
+            action = self.chat([*self.msgs, step_message])
             self._add_msg("assistant", action)
 
             if self._is_done(action):
