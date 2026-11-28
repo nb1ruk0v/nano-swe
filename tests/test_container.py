@@ -44,9 +44,10 @@ class ContainerIntegrationTests(unittest.TestCase):
     def test_launcher_logs_exports_and_cleans_up(self):
         class Handler(BaseHTTPRequestHandler):
             calls = 0
+            requests = []
 
             def do_POST(self):
-                self.rfile.read(int(self.headers["Content-Length"]))
+                Handler.requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
                 Handler.calls += 1
                 # The command checks isolation as well as writable copied files.
                 content = (
@@ -70,6 +71,7 @@ class ContainerIntegrationTests(unittest.TestCase):
                         "object": "chat.completion",
                         "created": 0,
                         "model": "test",
+                        "usage": {"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110},
                         "choices": [
                             {"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": content}}
                         ],
@@ -140,6 +142,23 @@ class ContainerIntegrationTests(unittest.TestCase):
                 self.assertEqual((knowledge / "reference.txt").read_text(), "reference\n")
                 self.assertFalse((knowledge / "new-file").exists())
                 self.assertIn("sandbox-ok", (run_dir / "agent.log").read_text())
+                trace_text = (run_dir / "trace.jsonl").read_text()
+                events = [json.loads(line) for line in trace_text.splitlines()]
+                self.assertEqual(
+                    [event["event"] for event in events],
+                    ["model_request", "model_response", "command_start", "command_result",
+                     "model_request", "model_response"],
+                )
+                requests = [event["request"] for event in events if event["event"] == "model_request"]
+                self.assertEqual(requests, Handler.requests)
+                self.assertEqual(requests[0]["messages"][0]["role"], "system")
+                self.assertEqual(requests[0]["messages"][1]["content"], "Smoke test")
+                self.assertIn("Сейчас шаг 2 из 2", requests[1]["messages"][-1]["content"])
+                self.assertEqual(events[1]["response"]["usage"]["total_tokens"], 110)
+                self.assertEqual(events[3]["stdout"], "sandbox-ok\n")
+                self.assertEqual(events[3]["exit_code"], 0)
+                self.assertEqual(events[-1]["response"]["choices"][0]["message"]["content"], "DONE")
+                self.assertNotIn("host-only-secret", trace_text)
                 metadata = json.loads((run_dir / "run.json").read_text())
                 self.assertEqual(metadata["exit_code"], 0)
                 self.assertEqual(metadata["resources"]["memory"], "1g")

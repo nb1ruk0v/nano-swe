@@ -183,6 +183,8 @@ def main():
                     str(prompt_path),
                     "--max-steps",
                     str(args.max_steps),
+                    "--trace-file",
+                    str(destination / "trace.jsonl"),
                 ],
                 cwd=REPO,
                 env=env,

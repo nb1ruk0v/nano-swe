@@ -88,6 +88,13 @@ OpenRouter works through the host's normal internet connection: keep its base UR
 API key and model in the existing `.env`. Disabling container networking does not
 disable the host-side LLM client.
 
+Each run saves `trace.jsonl` alongside `agent.log`. It records timestamped model
+requests (including the system prompt, history and current step), full API responses
+(including usage when provided), and command results with stdout, stderr and exit code.
+Requests and command starts are saved before execution; failures produce error events.
+API credentials and HTTP headers are not recorded. For direct `src/main.py` runs,
+enable tracing with `--trace-file /path/to/trace.jsonl` (appends to an existing file).
+
 For ML tasks, resource limits and the command timeout are configurable:
 
 ```bash

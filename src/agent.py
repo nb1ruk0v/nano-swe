@@ -37,12 +37,16 @@ SYSTEM_PROMPT = """
 
 
 class Agent:
-    def __init__(self, chat: Callable, max_steps: int = 50, system_prompt: str | None = None) -> None:
+    def __init__(
+        self, chat: Callable, max_steps: int = 50, system_prompt: str | None = None,
+        trace: Callable | None = None,
+    ) -> None:
         if max_steps < 1:
             raise ValueError("max_steps должен быть больше нуля")
 
         self.max_steps = max_steps
         self.chat = chat
+        self.trace = trace
         prompt = (
             (system_prompt or SYSTEM_PROMPT)
             + "\n\nЛИМИТ ШАГОВ:\n"
@@ -88,7 +92,19 @@ class Agent:
             console.print(Rule(f"Шаг {step}", style="dim"))
             console.print(Markdown(action))  # bash-блок с подсветкой
 
-            output = run(action)
+            if self.trace:
+                self.trace("command_start", step=step, action=action)
+            try:
+                output = run(action)
+            except Exception as exc:
+                if self.trace:
+                    self.trace("command_error", step=step, error_type=type(exc).__name__, error=str(exc))
+                raise
+            if self.trace:
+                self.trace(
+                    "command_result", step=step, command=output.args[-1],
+                    exit_code=output.returncode, stdout=output.stdout, stderr=output.stderr,
+                )
             obs = f"exit code: {output.returncode}\nstdout:\n{output.stdout}\nstderr:\n{output.stderr}"
             console.print(
                 Panel(
