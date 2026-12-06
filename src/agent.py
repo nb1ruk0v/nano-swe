@@ -29,17 +29,23 @@ SYSTEM_PROMPT = """
                     разбери stderr и исправься на следующем шаге.
                     - Перед DONE проверь результат (например, наличие и содержимое созданного файла).
 
-                    ЭКОНОМИЯ РЕСУРСОВ (обязательно):
-                    - Читай конкретные нужные файлы (`cat src/agent.py`), а
-                    избегай `cat *`, рекурсивного обхода и вывода больших файлов целиком.
-                    - Никогда не пиши вывод в файл, который сам же читаешь
+                    ЭКОНОМИЯ РЕСУРСОВ:
+                    - Избегай вывода больших датасетов, объёмных логов и нерелевантных файлов целиком.
+                    - Небольшие релевантные файлы с инструкциями, документацией, исходным кодом, индексами и знаниями читай целиком, если их содержание необходимо для принятия решений.
+                    - Используй head, tail и другие способы частичного чтения для предварительного знакомства с большими файлами. Не делай окончательных выводов на основании неполного содержимого, если пропущенная информация может повлиять на решение.
+                    - Не экономь контекст в ущерб качеству исследования и выполнения задачи.
+                    - Никогда не пиши вывод в файл, который сам же читаешь.
 """
 
 
 class Agent:
     def __init__(
-        self, chat: Callable, max_steps: int = 50, system_prompt: str | None = None,
+        self,
+        chat: Callable,
+        max_steps: int = 50,
+        system_prompt: str | None = None,
         trace: Callable | None = None,
+        role_prompt: str = "",
     ) -> None:
         if max_steps < 1:
             raise ValueError("max_steps должен быть больше нуля")
@@ -49,6 +55,7 @@ class Agent:
         self.trace = trace
         prompt = (
             (system_prompt or SYSTEM_PROMPT)
+            + (f"\n\n{role_prompt}" if role_prompt else "")
             + "\n\nЛИМИТ ШАГОВ:\n"
             + f"На задачу разрешено максимум {max_steps} вызовов модели.\n"
             + "Каждый твой ответ, включая DONE, занимает один шаг.\n"
@@ -67,11 +74,12 @@ class Agent:
         msg: ChatCompletionMessageParam = {"role": role, "content": content}
         self.msgs.append(msg)
 
-    def run(self, command: str):
+    def run(self, command: str) -> bool:
         started_at = perf_counter()
         self._add_msg("user", command)
         console.print(Panel(command, title="Command", border_style="cyan"))
 
+        completed = False
         for step in range(1, self.max_steps + 1):
             step_message: ChatCompletionMessageParam = {
                 "role": "user",
@@ -87,6 +95,7 @@ class Agent:
             if self._is_done(action):
                 elapsed = perf_counter() - step_started_at
                 console.print(Panel(f"Шаг {step} · DONE · {elapsed:.2f} с", style="green"))
+                completed = True
                 break
 
             console.print(Rule(f"Шаг {step}", style="dim"))
@@ -121,3 +130,4 @@ class Agent:
 
         total = perf_counter() - started_at
         console.print(f"Общее время работы агента · {total:.2f} с")
+        return completed

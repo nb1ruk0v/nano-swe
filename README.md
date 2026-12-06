@@ -22,7 +22,7 @@ task ──► LLM ──► ```bash …``` ──► shell ──► exit code 
 - Each command runs through `docker exec` in an isolated container and the
   `exit code / stdout / stderr` are appended to the conversation as the next
   observation.
-- The loop stops on `DONE` or after `max_steps` (default 50).
+- Each role has its own `max_steps` in `agents.toml`. The executor starts after the planner replies `DONE` and creates a nonempty `/workspace/research_plan.md`.
 
 ## Project layout
 
@@ -32,6 +32,7 @@ task ──► LLM ──► ```bash …``` ──► shell ──► exit code 
 | `src/environment.py` | Extracts the bash block and executes it |
 | `src/model.py` | `make_chat` — an OpenAI-compatible chat closure |
 | `src/main.py` | Entry point: builds the client from env and runs a task |
+| `agents.toml` | Model, step budget and role prompt for the planner and executor |
 | `bench/run_agent_humaneval.py` | Run the agent over HumanEval (EvalPlus scoring) |
 | `bench/run_agent_polyglot.py` | Run the agent over the aider polyglot set |
 | `BENCHMARKS.md` | Progress tracker (Level 0 → Level 2) |
@@ -46,25 +47,31 @@ task ──► LLM ──► ```bash …``` ──► shell ──► exit code 
 
 ```bash
 uv sync
-cp .env.example .env   # then edit: point OPENAI_BASE_URL at your endpoint, set MODEL_NAME
+cp .env.example .env
 ```
 
-Configuration is read from `.env`:
+Set the endpoint and credentials in `.env`.
 
 | Variable | Meaning |
 |----------|---------|
-| `OPENAI_BASE_URL` | OpenAI-compatible endpoint (default `http://localhost:11434/v1`) |
+| `OPENAI_BASE_URL` | OpenAI-compatible endpoint, e.g. `http://localhost:11434/v1` for local Ollama |
 | `OPENAI_API_KEY` | API key; any placeholder for Ollama, a real key for api.openai.com |
-| `MODEL_NAME` | Model tag to run |
+
+Edit `[planner]` and `[executor]` in `agents.toml`. Each section sets
+`model`, `max_steps` and `role_prompt`. The host reads this file at the
+start of each run.
 
 ## Usage
 
-Docker must be running. Build the shell environment once (rebuild after changing
-the Dockerfile):
+With Docker running, build the image from the repository root.
 
 ```bash
 docker build -t nano-swe-sandbox:local .
 ```
+
+The image includes a build-time copy of `agents.toml` at
+`/opt/nano-swe/agents.toml`. Rebuild after editing the config to refresh
+the container copy.
 
 Prepare a dedicated directory containing only the files the agent may read and
 modify. The launcher copies it into `/workspace`.
@@ -77,16 +84,23 @@ For example, using the existing local task inputs:
 ```bash
 .venv/bin/python scripts/run_task.py \
   --input-dir runs/task-001/workspace \
-  --prompt-file runs/task-001/workspace/task.txt \
-  --max-steps 50
+  --prompt-file runs/task-001/workspace/task.txt
 ```
+
+To run `task-001` and then `task-002` with a fresh agent and container for each:
+
+```bash
+bash scripts/run_tasks.sh
+```
+
+Results are saved under `runs/results/<task>/<run_id>/`. The sequence stops
+if a launcher exits with an error.
 
 Alternatively pass `--prompt "Your task"`. The agent and LLM client run on the host
 and read `.env` as before. Only generated shell commands run in the container;
 the container receives neither API credentials nor network access.
-OpenRouter works through the host's normal internet connection: keep its base URL,
-API key and model in the existing `.env`. Disabling container networking does not
-disable the host-side LLM client.
+For OpenRouter, set the base URL and API key in `.env` and the model IDs in
+`agents.toml`. The host sends model requests using its own network connection.
 
 Each run saves `trace.jsonl` alongside `agent.log`. It records timestamped model
 requests (including the system prompt, history and current step), full API responses
