@@ -87,14 +87,101 @@ For example, using the existing local task inputs:
   --prompt-file runs/task-001/workspace/task.txt
 ```
 
-To run `task-001` and then `task-002` with a fresh agent and container for each:
+### Local holdout for ML tasks
+
+Prepare the fixed 15% stratified splits from the original `workspace/train.csv`
+files once. This command preserves the source data and refuses to replace an
+existing split.
+
+```bash
+.venv/bin/python scripts/holdout.py task-001 task-002
+```
+
+For each task, `runs/<task>/holdout-v1/input/` contains the reduced training
+set, unlabeled holdout features, a submission template and the task prompt.
+The host keeps the labels in the sibling `private/` directory.
+The launcher verifies the prepared files against `manifest.json` before
+copying only `input/` to the container. Holdout runs mount a knowledge
+directory only when explicitly selected with `--knowledge-dir`. Use a
+dedicated knowledge directory containing no original datasets or holdout labels.
+
+Run both tasks with a fresh agent and container for each:
 
 ```bash
 bash scripts/run_tasks.sh
 ```
 
-Results are saved under `runs/results/<task>/<run_id>/`. The sequence stops
-if a launcher exits with an error.
+To run one split, use `bash scripts/run_tasks.sh task-001` or pass its
+`--holdout-dir` to `scripts/run_task.py`. The agent selects its final model
+using training validation and saves the predicted probabilities as
+`/workspace/submission.csv`. After the agent finishes and the workspace is
+exported, the host matches the predictions to the private labels by `id`
+and writes ROC-AUC to `runs/<run_id>/evaluation.json`.
+Invalid submissions produce an error record. Failed agent runs and failed
+exports produce a skipped record. The sequence stops if a launcher exits
+with an error.
+
+### Trackio
+
+The launcher writes `runs/<run_id>/summary.json` and logs the same run in the
+local Trackio project `nano-swe` after export and holdout scoring. Use
+`--description` for the purpose of the run and `--run-name` for an optional
+label. The holdout directory supplies the task label by default. You can
+override it with `--task` or record a knowledge revision with `--knowledge-version`.
+
+```bash
+.venv/bin/python scripts/run_task.py \
+  --holdout-dir runs/task-001/holdout-v1 \
+  --run-name fraud_001 \
+  --description "Two iterations with fixed folds and no knowledge base"
+TRACKIO_DIR="$PWD/runs/.trackio" .venv/bin/trackio show --project nano-swe
+```
+
+In the dashboard, group by task and compare OOF, holdout and resource metrics
+across runs. Each run has an experiments table when its executors supply
+`workspace/experiments.jsonl`. AUC for each iteration comes from its selected
+experiment, while holdout AUC comes only from the host's `evaluation.json`.
+Unknown values are stored as null in the local summary. Token and cost totals
+require complete usage data from the provider. The sleep count covers explicit
+shell commands visible in the command trace.
+
+Import or retry an existing run without training again:
+
+```bash
+.venv/bin/python scripts/run_tracking.py runs/<run_id>
+```
+
+Use the full path if the run lives elsewhere. A repeat with identical data
+keeps the existing Trackio entry. If you have audited leakage, append
+`--leakage-detected yes` or `--leakage-detected no`. Old runs may have no
+structured ML results. You can supply an `experiments.jsonl` in the run
+directory using the same format as the executor journal.
+
+### Agent versions and releases
+
+Each launch records `agent_version` from `pyproject.toml`, the full
+`git_commit`, the matching release `git_tag` on that commit, and `git_dirty`.
+The launcher captures these fields before starting the agent and passes them
+through `run.json` and `summary.json` to the Trackio run configuration.
+For older runs and source copies without Git metadata, unavailable Git
+fields are null. A commit recorded with `git_dirty: true` identifies the
+base revision of a working tree with local changes.
+
+Use the project version for releases and prefix its annotated tag with
+`v`. Update `pyproject.toml` and run `uv lock` when bumping a version.
+After committing and reviewing the release changes, tag that commit. For
+the current project version, the tag command is:
+
+```bash
+git tag -a v0.1.0 -m "nano-swe 0.1.0"
+```
+
+Push that tag and select it when creating the corresponding GitHub Release.
+In Trackio, filter on `git_tag` and `git_dirty: false` for runs from a clean
+release checkout. The optional `--agent-version` flag overrides only the
+version label displayed for a run.
+
+### Launcher options
 
 Alternatively pass `--prompt "Your task"`. The agent and LLM client run on the host
 and read `.env` as before. Only generated shell commands run in the container;

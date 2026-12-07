@@ -62,9 +62,13 @@ class ContainerIntegrationTests(unittest.TestCase):
                     "! sh -c 'echo changed > /knowledge/reference.txt' 2>/dev/null && "
                     "printf 'updated\\n' >> input.txt && "
                     "printf 'sandbox-ok\\n' | tee result.txt\n```"
-                    if Handler.calls == 1
+                    if Handler.calls == 3
                     else "DONE"
                 )
+                if Handler.calls == 1:
+                    content = "```bash\nprintf plan > research_plan.md\n```"
+                if Handler.calls == 5:
+                    content = "```bash\nprintf plan > research_plan_v2.md\n```"
                 body = json.dumps(
                     {
                         "id": "test",
@@ -103,6 +107,7 @@ class ContainerIntegrationTests(unittest.TestCase):
                     OPENAI_BASE_URL=f"http://127.0.0.1:{server.server_port}/v1",
                     OPENAI_API_KEY="host-only-secret",
                     MODEL_NAME="test",
+                    TRACKIO_DIR=str(root / "trackio"),
                 )
                 result = subprocess.run(
                     [
@@ -116,8 +121,6 @@ class ContainerIntegrationTests(unittest.TestCase):
                         str(root / "runs"),
                         "--prompt",
                         "Smoke test",
-                        "--max-steps",
-                        "2",
                         "--memory",
                         "1g",
                         "--cpus",
@@ -144,18 +147,25 @@ class ContainerIntegrationTests(unittest.TestCase):
                 self.assertIn("sandbox-ok", (run_dir / "agent.log").read_text())
                 trace_text = (run_dir / "trace.jsonl").read_text()
                 events = [json.loads(line) for line in trace_text.splitlines()]
+                config_event, *events = events
+                self.assertEqual(config_event["event"], "run_config")
+                self.assertEqual(config_event["config"]["iterations"], 2)
+                self.assertEqual(
+                    [event["agent"] for event in events],
+                    ["planner1"] * 6 + ["executor1"] * 6 + ["planner2"] * 6 + ["executor2"] * 2,
+                )
                 self.assertEqual(
                     [event["event"] for event in events],
                     ["model_request", "model_response", "command_start", "command_result",
-                     "model_request", "model_response"],
+                     "model_request", "model_response"] * 3 + ["model_request", "model_response"],
                 )
                 requests = [event["request"] for event in events if event["event"] == "model_request"]
                 self.assertEqual(requests, Handler.requests)
                 self.assertEqual(requests[0]["messages"][0]["role"], "system")
                 self.assertEqual(requests[0]["messages"][1]["content"], "Smoke test")
-                self.assertIn("Сейчас шаг 2 из 2", requests[1]["messages"][-1]["content"])
+                self.assertIn("Сейчас шаг 2 из ", requests[1]["messages"][-1]["content"])
                 self.assertEqual(events[1]["response"]["usage"]["total_tokens"], 110)
-                self.assertEqual(events[3]["stdout"], "sandbox-ok\n")
+                self.assertEqual(events[9]["stdout"], "sandbox-ok\n")
                 self.assertEqual(events[3]["exit_code"], 0)
                 self.assertEqual(events[-1]["response"]["choices"][0]["message"]["content"], "DONE")
                 self.assertNotIn("host-only-secret", trace_text)
@@ -163,6 +173,12 @@ class ContainerIntegrationTests(unittest.TestCase):
                 self.assertEqual(metadata["exit_code"], 0)
                 self.assertEqual(metadata["resources"]["memory"], "1g")
                 self.assertEqual(metadata["resources"]["command_timeout"], 120)
+                summary = json.loads((run_dir / "summary.json").read_text())
+                self.assertEqual(summary["run_id"], metadata["run_id"])
+                self.assertEqual(summary["resources"]["llm_calls"], 7)
+                self.assertEqual(summary["resources"]["total_tokens"], 770)
+                self.assertEqual(summary["status"], "succeeded")
+                self.assertIn("Trackio metrics logged to", result.stdout)
                 check = subprocess.run(["docker", "inspect", metadata["container"]], capture_output=True)
                 self.assertNotEqual(check.returncode, 0)
         finally:

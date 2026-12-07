@@ -27,6 +27,8 @@ def run(command: str):
             "--kill-after=5s",
             f"{timeout}s",
             "bash",
+            "-o",
+            "pipefail",
             "-lc",
             cmd,
         ],
