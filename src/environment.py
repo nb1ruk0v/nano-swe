@@ -1,5 +1,4 @@
 import os
-import re
 import subprocess
 
 
@@ -10,11 +9,6 @@ def run(command: str):
     timeout = int(os.getenv("NANO_SWE_COMMAND_TIMEOUT", "1800"))
     if timeout < 1:
         raise ValueError("NANO_SWE_COMMAND_TIMEOUT должен быть положительным")
-    m = re.search(r"```(?:bash)?\s*\n(.*?)```", command, re.DOTALL)
-    if m:
-        cmd = m.group(1).strip()
-    else:
-        cmd = command.strip()
     return subprocess.run(
         [
             "docker",
@@ -30,7 +24,7 @@ def run(command: str):
             "-o",
             "pipefail",
             "-lc",
-            cmd,
+            command,
         ],
         capture_output=True,
         text=True,

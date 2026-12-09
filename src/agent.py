@@ -1,3 +1,4 @@
+import re
 from collections.abc import Callable
 from time import perf_counter
 
@@ -47,6 +48,29 @@ SYSTEM_PROMPT = """
 """
 
 
+class ProtocolError(Exception):
+    pass
+
+
+def parse_action(content: str) -> tuple[str, str | None]:
+    text = content.strip()
+    if text == "DONE":
+        return "DONE", None
+
+    header, _, body = text.partition("\n")
+    if not re.fullmatch(r"```bash[ \t]*", header):
+        raise ProtocolError("Ожидается DONE или блок bash")
+
+    closing = re.search(r"^[ \t]*```[ \t]*$", body, flags=re.MULTILINE)
+    if closing is None or closing.end() != len(body):
+        raise ProtocolError("Ожидается ровно один закрытый блок bash")
+
+    command = body[:closing.start()]
+    if not command.strip():
+        raise ProtocolError("Пустая команда")
+    return "BASH", command
+
+
 class Agent:
     def __init__(
         self,
@@ -76,9 +100,6 @@ class Agent:
             {"role": "system", "content": prompt}
         ]
 
-    def _is_done(self, response: str) -> bool:
-        return response.strip() == "DONE"
-
     def _add_msg(self, role: str, content: str):
         msg: ChatCompletionMessageParam = {"role": role, "content": content}
         self.msgs.append(msg)
@@ -89,31 +110,50 @@ class Agent:
         console.print(Panel(command, title="Command", border_style="cyan"))
 
         completed = False
+        format_errors = 0
         for step in range(1, self.max_steps + 1):
+            step_status = (
+                f"[Состояние выполнения] Сейчас шаг {step} из {self.max_steps}. "
+                f"После текущего останется {self.max_steps - step} шагов."
+            )
+            if format_errors:
+                step_status += " Предыдущий ответ не прошёл проверку формата. Верни один закрытый блок bash или DONE."
             step_message: ChatCompletionMessageParam = {
                 "role": "user",
-                "content": (
-                    f"[Состояние выполнения] Сейчас шаг {step} из {self.max_steps}. "
-                    f"После текущего останется {self.max_steps - step} шагов."
-                ),
+                "content": step_status,
             }
             step_started_at = perf_counter()
-            action = self.chat([*self.msgs, step_message])
-            self._add_msg("assistant", action)
+            response = self.chat([*self.msgs, step_message])
+            try:
+                action, shell_command = parse_action(response)
+            except ProtocolError as exc:
+                format_errors += 1
+                if self.trace:
+                    self.trace(
+                        "protocol_error", step=step, consecutive_errors=format_errors,
+                        error=str(exc), response=response,
+                    )
+                console.print(Panel(f"Шаг {step} · Ошибка формата · {exc}", style="red"))
+                if format_errors == 3:
+                    raise ProtocolError(f"Модель трижды подряд нарушила формат ответа. {exc}") from exc
+                continue
 
-            if self._is_done(action):
+            format_errors = 0
+            self._add_msg("assistant", response)
+
+            if action == "DONE":
                 elapsed = perf_counter() - step_started_at
                 console.print(Panel(f"Шаг {step} · DONE · {elapsed:.2f} с", style="green"))
                 completed = True
                 break
 
             console.print(Rule(f"Шаг {step}", style="dim"))
-            console.print(Markdown(action))  # bash-блок с подсветкой
+            console.print(Markdown(response))  # bash-блок с подсветкой
 
             if self.trace:
-                self.trace("command_start", step=step, action=action)
+                self.trace("command_start", step=step, action=response)
             try:
-                output = run(action)
+                output = run(shell_command)
             except Exception as exc:
                 if self.trace:
                     self.trace("command_error", step=step, error_type=type(exc).__name__, error=str(exc))

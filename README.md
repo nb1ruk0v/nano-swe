@@ -19,6 +19,8 @@ task ──► LLM ──► ```bash …``` ──► shell ──► exit code 
 
 - The system prompt (`src/agent.py`) constrains the model to reply with **exactly
   one** ` ```bash … ``` ` block per step, or the single word `DONE` when finished.
+- A reply with invalid formatting consumes a step and prompts the model to try
+  again. Three consecutive format errors stop the agent.
 - Each command runs through `docker exec` in an isolated container and the
   `exit code / stdout / stderr` are appended to the conversation as the next
   observation.
@@ -28,8 +30,8 @@ task ──► LLM ──► ```bash …``` ──► shell ──► exit code 
 
 | Path | Purpose |
 |------|---------|
-| `src/agent.py` | The agent loop and system prompt |
-| `src/environment.py` | Extracts the bash block and executes it |
+| `src/agent.py` | The agent loop, response validation, and system prompt |
+| `src/environment.py` | Executes Bash commands in the container |
 | `src/model.py` | `make_chat` — an OpenAI-compatible chat closure |
 | `src/main.py` | Entry point: builds the client from env and runs a task |
 | `agents.toml` | Model, step budget and role prompt for the planner and executor |

@@ -21,12 +21,13 @@ class EnvironmentTests(unittest.TestCase):
                 environment.run("echo unsafe")
             run.assert_not_called()
 
-    def test_model_text_is_passed_as_one_argument(self):
+    def test_bash_command_is_passed_as_one_argument(self):
+        command = "  printf '%s\\n' '$HOME ```'\n"
         with patch.dict(os.environ, {"NANO_SWE_CONTAINER": "test-box"}):
             with patch.object(subprocess, "run") as run:
-                environment.run("```bash\necho '$HOME'; touch /tmp/example\n```")
+                environment.run(command)
                 args, kwargs = run.call_args
-                self.assertEqual(args[0][-1], "echo '$HOME'; touch /tmp/example")
+                self.assertEqual(args[0][-1], command)
                 self.assertEqual(args[0][:2], ["docker", "exec"])
                 self.assertFalse(kwargs.get("shell", False))
 
