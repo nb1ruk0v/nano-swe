@@ -175,7 +175,7 @@ After committing and reviewing the release changes, tag that commit. For
 the current project version, the tag command is:
 
 ```bash
-git tag -a v0.1.0 -m "nano-swe 0.1.0"
+git tag -a v0.1.1 -m "nano-swe 0.1.1"
 ```
 
 Push that tag and select it when creating the corresponding GitHub Release.
