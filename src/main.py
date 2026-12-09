@@ -44,6 +44,24 @@ def run_stage(name: str, cfg: dict, prompt: str, client: OpenAI, trace: TraceWri
         raise SystemExit(f"{name} завершился без непустого файла {gate}")
 
 
+def resolve_cycles(config: dict, limit: int | None) -> list[dict]:
+    explicit = config["cycles"]
+    refinement = config.get("refinement")
+    count = config.get("iterations", len(explicit))
+    if type(count) is not int or count < 1:
+        raise SystemExit("iterations должен быть положительным целым")
+    if count > len(explicit) and refinement is None:
+        raise SystemExit("Для дополнительных итераций нужна секция [refinement]")
+    if limit is not None:
+        if not 1 <= limit <= count:
+            raise SystemExit(f"--cycles должен быть от 1 до {count}")
+        count = limit
+    return [
+        explicit[index] if index < len(explicit) else refinement
+        for index in range(count)
+    ]
+
+
 def main() -> None:
     args = parse_args()
     load_dotenv()
@@ -55,11 +73,7 @@ def main() -> None:
     if not prompt.strip():
         raise SystemExit("Текст задачи не должен быть пустым")
 
-    cycles = config["cycles"]
-    if args.cycles is not None:
-        if args.cycles < 1 or args.cycles > len(cycles):
-            raise SystemExit(f"--cycles должен быть от 1 до {len(cycles)}")
-        cycles = cycles[:args.cycles]
+    cycles = resolve_cycles(config, args.cycles)
 
     trace = TraceWriter(args.trace_file) if args.trace_file else None
     if trace:
@@ -81,9 +95,20 @@ def main() -> None:
         trace("run_config", config=config_summary)
     client = OpenAI(base_url=os.getenv("OPENAI_BASE_URL"))
 
+    total = len(cycles)
     for i, cycle in enumerate(cycles, start=1):
-        run_stage(f"planner{i}", cycle["planner"], prompt, client, trace)
-        run_stage(f"executor{i}", cycle["executor"], prompt, client, trace)
+        status = "Последняя итерация." if i == total else "Промежуточная итерация."
+        context = f"\n\n# Контекст запуска\nИтерация {i} из {total}. {status}"
+
+        planner = cycle["planner"]
+        if gate := planner.get("gate_file"):
+            plan = gate.replace("{iteration}", str(i))
+            planner = {**planner, "gate_file": plan}
+            context += f"\nПуть к исследовательскому плану текущей итерации — {plan}."
+
+        for role, cfg in (("planner", planner), ("executor", cycle["executor"])):
+            stage = {**cfg, "role_prompt": cfg["role_prompt"] + context}
+            run_stage(f"{role}{i}", stage, prompt, client, trace)
 
 
 if __name__ == "__main__":

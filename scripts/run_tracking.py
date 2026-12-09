@@ -29,10 +29,13 @@ EXPERIMENT_PROMPT = """
 указывайте 0. При отсутствии измерения оставляйте null. У одинаковой конфигурации
 используйте те же ml_model, feature_set и params, включая параметры валидации.
 
-В конце каждой итерации укажите выбранный по OOF эксперимент:
+В конце каждой итерации укажите выбранный по OOF эксперимент.
+В поле iteration ставьте номер текущей итерации из контекста запуска.
+Пример для первой итерации:
 {"type":"iteration_result","iteration":1,"selected_experiment_id":"E0"}
-Во второй итерации можно сослаться на победителя первой. Запишите итоговый
-ансамбль отдельным экспериментом, если он ещё отсутствует в журнале.
+В selected_experiment_id можно сослаться на корректный завершённый эксперимент
+текущей или любой предыдущей итерации. Запишите итоговый ансамбль отдельным
+экспериментом, если он ещё отсутствует в журнале.
 """
 
 EXPERIMENT_COLUMNS = (
@@ -174,16 +177,22 @@ def build_summary(directory, *, leakage_detected=None):
         (entry["oof_auc"] for entry in attempts if entry["role"] == "baseline" and entry["oof_auc"] is not None),
         None,
     )
+    count = config.get("iterations")
+    if type(count) is int and count > 0:
+        iteration_numbers = range(1, count + 1)
+        resources["iterations"] = count
+    else:
+        iteration_numbers = sorted({1, 2} | selections.keys())
+
     results = {
         "baseline_auc": baseline,
-        "iteration_1_auc": None,
-        "iteration_2_auc": None,
         "holdout_auc": evaluation.get("holdout_auc") if evaluation.get("status") == "scored" else None,
     }
-    for iteration, exp_id in selections.items():
-        selected = experiments.get(exp_id)
-        if selected and selected["iteration"] <= iteration:
-            results[f"iteration_{iteration}_auc"] = selected["oof_auc"]
+    for iteration in iteration_numbers:
+        selected = experiments.get(selections.get(iteration))
+        results[f"iteration_{iteration}_auc"] = (
+            selected["oof_auc"] if selected and selected["iteration"] <= iteration else None
+        )
     fits = [entry["model_fits"] for entry in attempts]
     resources["model_fits"] = sum(fits) if experiments and None not in fits else None
     if metadata.get("duration_minutes") is not None:

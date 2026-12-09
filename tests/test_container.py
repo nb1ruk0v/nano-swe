@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import tomllib
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest.mock import patch
@@ -43,6 +44,12 @@ class EnvironmentTests(unittest.TestCase):
 @unittest.skipUnless(os.getenv("RUN_DOCKER_TESTS") == "1", "Requires Docker and built sandbox image")
 class ContainerIntegrationTests(unittest.TestCase):
     def test_launcher_logs_exports_and_cleans_up(self):
+        with (REPO / "agents.toml").open("rb") as file:
+            config = tomllib.load(file)
+        iterations = config["iterations"]
+        plan_calls = {1: "research_plan.md"}
+        plan_calls.update({3 * i - 1: f"research_plan_v{i}.md" for i in range(2, iterations + 1)})
+
         class Handler(BaseHTTPRequestHandler):
             calls = 0
             requests = []
@@ -66,10 +73,8 @@ class ContainerIntegrationTests(unittest.TestCase):
                     if Handler.calls == 3
                     else "DONE"
                 )
-                if Handler.calls == 1:
-                    content = "```bash\nprintf plan > research_plan.md\n```"
-                if Handler.calls == 5:
-                    content = "```bash\nprintf plan > research_plan_v2.md\n```"
+                if plan := plan_calls.get(Handler.calls):
+                    content = f"```bash\nprintf plan > {plan}\n```"
                 body = json.dumps(
                     {
                         "id": "test",
@@ -150,16 +155,23 @@ class ContainerIntegrationTests(unittest.TestCase):
                 events = [json.loads(line) for line in trace_text.splitlines()]
                 config_event, *events = events
                 self.assertEqual(config_event["event"], "run_config")
-                self.assertEqual(config_event["config"]["iterations"], 2)
-                self.assertEqual(
-                    [event["agent"] for event in events],
-                    ["planner1"] * 6 + ["executor1"] * 6 + ["planner2"] * 6 + ["executor2"] * 2,
-                )
-                self.assertEqual(
-                    [event["event"] for event in events],
-                    ["model_request", "model_response", "command_start", "command_result",
-                     "model_request", "model_response"] * 3 + ["model_request", "model_response"],
-                )
+                self.assertEqual(config_event["config"]["iterations"], iterations)
+                llm_events = ["model_request", "model_response"]
+                command_events = llm_events + ["command_start", "command_result"] + llm_events
+                expected = []
+                for i, plan in enumerate(plan_calls.values(), start=1):
+                    self.assertEqual((run_dir / "workspace" / plan).read_text(), "plan")
+                    expected.extend((f"planner{i}", event) for event in command_events)
+                    executor_events = command_events if i == 1 else llm_events
+                    expected.extend((f"executor{i}", event) for event in executor_events)
+                self.assertEqual([(event["agent"], event["event"]) for event in events], expected)
+                for event in events:
+                    if event["event"] == "model_request":
+                        role = event["agent"]
+                        i = int(role.removeprefix("planner").removeprefix("executor"))
+                        system_prompt = event["request"]["messages"][0]["content"]
+                        self.assertIn(f"Итерация {i} из {iterations}.", system_prompt)
+                        self.assertEqual("Последняя итерация." in system_prompt, i == iterations)
                 requests = [event["request"] for event in events if event["event"] == "model_request"]
                 self.assertEqual(requests, Handler.requests)
                 self.assertEqual(requests[0]["messages"][0]["role"], "system")
@@ -176,8 +188,11 @@ class ContainerIntegrationTests(unittest.TestCase):
                 self.assertEqual(metadata["resources"]["command_timeout"], 120)
                 summary = json.loads((run_dir / "summary.json").read_text())
                 self.assertEqual(summary["run_id"], metadata["run_id"])
-                self.assertEqual(summary["resources"]["llm_calls"], 7)
-                self.assertEqual(summary["resources"]["total_tokens"], 770)
+                calls = 3 * iterations + 1
+                self.assertEqual(summary["resources"]["llm_calls"], calls)
+                self.assertEqual(summary["resources"]["total_tokens"], 110 * calls)
+                self.assertEqual(summary["resources"]["iterations"], iterations)
+                self.assertIsNone(summary["results"][f"iteration_{iterations}_auc"])
                 self.assertEqual(summary["status"], "succeeded")
                 self.assertIn("Trackio metrics logged to", result.stdout)
                 check = subprocess.run(["docker", "inspect", metadata["container"]], capture_output=True)

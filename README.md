@@ -24,7 +24,7 @@ task ──► LLM ──► ```bash …``` ──► shell ──► exit code 
 - Each command runs through `docker exec` in an isolated container and the
   `exit code / stdout / stderr` are appended to the conversation as the next
   observation.
-- Each role has its own `max_steps` in `agents.toml`. The executor starts after the planner replies `DONE` and creates a nonempty `/workspace/research_plan.md`.
+- Each role has its own `max_steps` in `agents.toml`. On each iteration, the executor starts after the planner replies `DONE` and creates a nonempty plan at the configured path.
 
 ## Project layout
 
@@ -59,9 +59,11 @@ Set the endpoint and credentials in `.env`.
 | `OPENAI_BASE_URL` | OpenAI-compatible endpoint, e.g. `http://localhost:11434/v1` for local Ollama |
 | `OPENAI_API_KEY` | API key; any placeholder for Ollama, a real key for api.openai.com |
 
-Edit `[planner]` and `[executor]` in `agents.toml`. Each section sets
-`model`, `max_steps` and `role_prompt`. The host reads this file at the
-start of each run.
+Set `iterations` in `agents.toml` to choose how many planner–executor cycles to run
+(default in this repository is 3). The first cycle uses `[cycles.planner]` and
+`[cycles.executor]`. Later cycles reuse `[refinement.planner]` and
+`[refinement.executor]`. Each role has its own `model`, `max_steps` and
+`role_prompt`. The host reads the config at the start of each run.
 
 ## Usage
 
@@ -71,9 +73,8 @@ With Docker running, build the image from the repository root.
 docker build -t nano-swe-sandbox:local .
 ```
 
-The image includes a build-time copy of `agents.toml` at
-`/opt/nano-swe/agents.toml`. Rebuild after editing the config to refresh
-the container copy.
+The host launcher uses the current host copy of `agents.toml`, so changing
+the number of iterations takes effect on the next run with the existing image.
 
 Prepare a dedicated directory containing only the files the agent may read and
 modify. The launcher copies it into `/workspace`.
@@ -135,7 +136,7 @@ override it with `--task` or record a knowledge revision with `--knowledge-versi
 .venv/bin/python scripts/run_task.py \
   --holdout-dir runs/task-001/holdout-v1 \
   --run-name fraud_001 \
-  --description "Two iterations with fixed folds and no knowledge base"
+  --description "Fixed folds and no knowledge base"
 TRACKIO_DIR="$PWD/runs/.trackio" .venv/bin/trackio show --project nano-swe
 ```
 
@@ -143,6 +144,7 @@ In the dashboard, group by task and compare OOF, holdout and resource metrics
 across runs. Each run has an experiments table when its executors supply
 `workspace/experiments.jsonl`. AUC for each iteration comes from its selected
 experiment, while holdout AUC comes only from the host's `evaluation.json`.
+Trackio also logs the configured cycle count as `resources/iterations`.
 Unknown values are stored as null in the local summary. Token and cost totals
 require complete usage data from the provider. The sleep count covers explicit
 shell commands visible in the command trace.

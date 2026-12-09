@@ -4,9 +4,10 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from run_tracking import build_summary  # noqa: E402
+from run_tracking import build_summary, publish  # noqa: E402
 from run_task import agent_version_metadata  # noqa: E402
 
 
@@ -55,6 +56,7 @@ class RunTrackingTests(unittest.TestCase):
         })
         self.assertEqual(summary["resources"], {
             "llm_calls": 1, "total_tokens": 15, "cost_usd": 0.003, "duration_minutes": 10, "model_fits": 6,
+            "iterations": 2,
         })
         self.assertEqual(summary["quality"], {
             "leakage_detected": False, "repeated_experiments": 1, "failed_experiments": 1, "sleep_commands": 1,
@@ -78,6 +80,31 @@ class RunTrackingTests(unittest.TestCase):
         self.assertIsNone(summary["results"]["holdout_auc"])
         self.assertIsNone(summary["quality"]["failed_experiments"])
         self.assertIsNone(summary["git_commit"])
+
+    def test_summary_and_trackio_cover_all_configured_iterations(self):
+        self.write_jsonl("trace.jsonl", [{"event": "run_config", "config": {"iterations": 4}}])
+        self.write_jsonl("workspace/experiments.jsonl", [
+            {"type": "experiment", "experiment_id": "base", "iteration": 1,
+             "role": "baseline", "status": "completed", "oof_auc": 0.8, "model_fits": 5},
+            {"type": "iteration_result", "iteration": 1, "selected_experiment_id": "base"},
+            {"type": "iteration_result", "iteration": 3, "selected_experiment_id": "base"},
+        ])
+        summary = build_summary(self.directory)
+        self.assertEqual(summary["results"], {
+            "baseline_auc": 0.8, "holdout_auc": None,
+            "iteration_1_auc": 0.8, "iteration_2_auc": None,
+            "iteration_3_auc": 0.8, "iteration_4_auc": None,
+        })
+
+        trackio = Mock()
+        saved = Mock(config={"summary_sha256": "hash"})
+        saved.name = summary["run_id"]
+        trackio.Api.return_value.runs.side_effect = [[], [saved]]
+        with patch.dict(sys.modules, {"trackio": trackio}), patch.dict("os.environ"):
+            publish(summary, "hash")
+        metrics = trackio.log.call_args.args[0]
+        self.assertEqual(metrics["resources/iterations"], 4)
+        self.assertEqual(metrics["results/iteration_3_auc"], 0.8)
 
 
 class AgentVersionTests(unittest.TestCase):
