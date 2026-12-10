@@ -40,6 +40,28 @@ class EnvironmentTests(unittest.TestCase):
                 self.assertIn("3600s", args[0])
                 self.assertEqual(kwargs["timeout"], 3615)
 
+    def test_command_output_escapes_invalid_utf8_in_both_streams(self):
+        child = [
+            sys.executable,
+            "-c",
+            "import sys\n"
+            "sys.stdout.buffer.write('Отчёт\\n'.encode('utf-8') + b'\\x93NUMPY')\n"
+            "sys.stderr.buffer.write(b'warning: \\xff\\n')\n"
+            "sys.exit(7)\n",
+        ]
+        run_process = subprocess.run
+
+        def run_test_child(_args, **kwargs):
+            return run_process(child, **kwargs)
+
+        with patch.dict(os.environ, {"NANO_SWE_CONTAINER": "test-box"}):
+            with patch.object(subprocess, "run", side_effect=run_test_child):
+                result = environment.run("cat ens_best_name.npy")
+
+        self.assertEqual(result.returncode, 7)
+        self.assertEqual(result.stdout, "Отчёт\n\\x93NUMPY")
+        self.assertEqual(result.stderr, "warning: \\xff\n")
+
 
 @unittest.skipUnless(os.getenv("RUN_DOCKER_TESTS") == "1", "Requires Docker and built sandbox image")
 class ContainerIntegrationTests(unittest.TestCase):
