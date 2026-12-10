@@ -26,7 +26,7 @@ class ModelRetryTests(unittest.TestCase):
             response(None), response(""), response(" \n"), response("DONE"), response("DONE"),
         ]
         trace = Mock()
-        chat = make_chat("test", client, trace)
+        chat = make_chat("test", client, trace=trace)
         messages = [{"role": "user", "content": "task"}]
         self.assertEqual(chat(messages), "DONE")
         self.assertEqual([call.args[0] for call in sleep.call_args_list], [2, 4, 8])
@@ -42,10 +42,10 @@ class ModelRetryTests(unittest.TestCase):
         client = Mock()
         client.chat.completions.create.return_value = response(None, empty_choices=True)
         trace = Mock()
-        with self.assertRaisesRegex(RuntimeError, "4 попытках"):
-            make_chat("test", client, trace)([])
-        self.assertEqual(client.chat.completions.create.call_count, 4)
-        self.assertEqual(sleep.call_count, 3)
+        with self.assertRaisesRegex(RuntimeError, "10 попытках"):
+            make_chat("test", client, trace=trace)([])
+        self.assertEqual(client.chat.completions.create.call_count, 10)
+        self.assertEqual(sleep.call_count, 9)
         self.assertEqual(trace.call_args.args[0], "model_error")
 
     @patch("model.sleep")

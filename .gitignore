@@ -16,19 +16,6 @@ wheels/
 # macos
 .DS_Store
 
-# banchmark
-results
-evalplus_results
-scratchpad_agent_humaneval
-scratchpad_agent_polyglot
-
-# one-off experiment / analysis scripts (kept local, not part of repo)
-bench/dump_failed_logs.py
-bench/show_agent_log.py
-bench/run_humaneval_2m.sh
-bench/prompt_improved.txt
-temp_sweep.sh
-
 .claude
 
 # Local task inputs, logs and generated results

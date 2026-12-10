@@ -17,7 +17,7 @@ RUN pip install --no-cache-dir \
     xgboost \
     "catboost==1.2.10"
 
-COPY agents.toml /opt/nano-swe/agents.toml
+COPY agents.toml /opt/nano-mle/agents.toml
 
 USER agent
 

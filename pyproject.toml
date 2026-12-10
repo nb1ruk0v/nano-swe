@@ -1,11 +1,10 @@
 [project]
-name = "nano-swe"
-version = "0.2.1"
-description = "Add your description here"
+name = "nano-mle"
+version = "0.2.2"
+description = "A minimal agent for machine learning experiments"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
-    "evalplus>=0.3.1",
     "openai>=2.40.0",
     "python-dotenv>=1.2.2",
     "rich>=15.0.0",

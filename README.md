@@ -1,12 +1,11 @@
-# nano-swe
+# nano-mle
 
-A minimal software-engineering agent: a bash REPL loop wrapped around an LLM.
-The model is given a task, thinks step by step, and drives a real shell — one
-command per step — until it declares the task `DONE`.
+A minimal machine learning engineering agent. The planner designs experiments,
+and the executor runs shell commands in a Docker sandbox to train models and
+produce predictions. The host can score those predictions on a held-out split
+and record the results in Trackio.
 
-The project targets local, OpenAI-compatible endpoints (e.g. [Ollama](https://ollama.com/))
-and doubles as a benchmark harness for measuring how much a thin agent scaffold
-adds on top of a raw model. See [BENCHMARKS.md](BENCHMARKS.md) for tracked results.
+The project supports OpenAI-compatible endpoints such as [Ollama](https://ollama.com/).
 
 ## How it works
 
@@ -35,9 +34,9 @@ task ──► LLM ──► ```bash …``` ──► shell ──► exit code 
 | `src/model.py` | `make_chat` — an OpenAI-compatible chat closure |
 | `src/main.py` | Entry point: builds the client from env and runs a task |
 | `agents.toml` | Model, step budget and role prompt for the planner and executor |
-| `bench/run_agent_humaneval.py` | Run the agent over HumanEval (EvalPlus scoring) |
-| `bench/run_agent_polyglot.py` | Run the agent over the aider polyglot set |
-| `BENCHMARKS.md` | Progress tracker (Level 0 → Level 2) |
+| `scripts/run_task.py` | Launch an ML task in Docker and export its results |
+| `scripts/holdout.py` | Prepare holdout splits and score predictions |
+| `scripts/run_tracking.py` | Summarize and log experiments in Trackio |
 
 ## Requirements
 
@@ -70,7 +69,7 @@ Set `iterations` in `agents.toml` to choose how many planner–executor cycles t
 With Docker running, build the image from the repository root.
 
 ```bash
-docker build -t nano-swe-sandbox:local .
+docker build -t nano-mle-sandbox:local .
 ```
 
 The host launcher uses the current host copy of `agents.toml`, so changing
@@ -172,13 +171,14 @@ For older runs and source copies without Git metadata, unavailable Git
 fields are null. A commit recorded with `git_dirty: true` identifies the
 base revision of a working tree with local changes.
 
-Use the project version for releases and prefix its annotated tag with
-`v`. Update `pyproject.toml` and run `uv lock` when bumping a version.
+Use the project version for the annotated release tag. The launcher also
+recognizes tags prefixed with `v`. Update `pyproject.toml` and run `uv lock`
+when bumping a version.
 After committing and reviewing the release changes, tag that commit. For
 the current project version, the tag command is:
 
 ```bash
-git tag -a v0.2.1 -m "nano-swe 0.2.1"
+git tag -a 0.2.2 -m "nano-mle 0.2.2"
 ```
 
 Push that tag and select it when creating the corresponding GitHub Release.
@@ -226,7 +226,7 @@ Each launch creates `runs/<timestamp>-<id>/` containing:
 The input directory stays unchanged. Logs are not exposed to the container.
 The launcher attempts export and cleanup on errors and Ctrl+C too. A machine crash
 or forced kill can bypass cleanup; workspace data is temporary and does not survive
-container and volume removal. Check `docker ps -a --filter name=nano-swe-` for
+container and volume removal. Check `docker ps -a --filter name=nano-mle-` for
 leftover containers; use `docker rm -f -v <name>` to remove a stopped task and its
 anonymous volume when no longer needed.
 Export supports regular files and directories only; links and special files are
@@ -234,24 +234,6 @@ rejected. Avoid leaving background writers running when the task finishes:
 files are exported from the live container, not from an atomic snapshot.
 Direct `src/main.py` execution requires a managed `NANO_SWE_CONTAINER`; there is
 no fallback to executing model commands in the host shell.
-
-### Benchmarks
-
-The existing benchmark harnesses are retained, but are **not yet wired to this
-container lifecycle**. They need one sandbox per task, input copying and output
-export before scoring. The commands below are the historical interfaces, not
-working sandbox launch commands. Do not point all tasks at a single container.
-
-```bash
-# HumanEval (writes solutions, then score with EvalPlus)
-.venv/bin/python bench/run_agent_humaneval.py --model <model>
-
-# aider polyglot (Python subset)
-.venv/bin/python bench/run_agent_polyglot.py --model <model>
-```
-
-Both harnesses accept `--base-url` (defaults to `OPENAI_BASE_URL`). See
-`BENCHMARKS.md` for the methodology and recorded numbers.
 
 ## ⚠️ Safety
 
@@ -263,8 +245,8 @@ counts toward the container memory limit. The workspace uses a separate anonymou
 Docker volume on disk, removed after export, so datasets do not occupy a tmpfs.
 There is no per-volume disk quota: keep sufficient free disk space for inputs,
 archives and exported results. The export limit is a check before extraction,
-not a disk quota. Install task dependencies in the Dockerfile before
-running; the default image only provides Python and basic shell utilities.
+not a disk quota. The default image includes Python and common ML libraries.
+Add any extra task dependencies to the Dockerfile before building the image.
 
 Commands have a configurable 1800-second timeout inside the container, with a forced termination
 after another 5 seconds. This is not a whole-task deadline; detached processes

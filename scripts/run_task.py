@@ -47,7 +47,9 @@ def agent_version_metadata(repo: Path, version_override: str | None = None) -> d
     if commit is None:
         return metadata
     release = f"v{project_version}"
-    tag = git("tag", "--points-at", commit, "--list", release)
+    tag = git("tag", "--points-at", commit, "--list", project_version)
+    if not tag:
+        tag = git("tag", "--points-at", commit, "--list", release)
     status = git("status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=none")
     metadata.update(git_commit=commit, git_tag=tag or None, git_dirty=None if status is None else bool(status))
     return metadata
@@ -201,7 +203,7 @@ def main():
         "--knowledge-dir", type=Path,
         help="Directory mounted read-only at /knowledge (default: repository knowledge, omitted for holdout runs)",
     )
-    parser.add_argument("--image", default="nano-swe-sandbox:local")
+    parser.add_argument("--image", default="nano-mle-sandbox:local")
     parser.add_argument("--memory", default="6g", help="RAM limit, Docker units (default: 6g); no extra swap")
     parser.add_argument("--cpus", type=float, default=4, help="CPU quota (default: 4)")
     parser.add_argument("--pids-limit", type=int, default=1024, help="Process/thread limit (default: 1024)")
@@ -270,7 +272,7 @@ def main():
     destination.mkdir(parents=True)
     prompt_path = destination / "prompt.txt"
     prompt_path.write_text(prompt, encoding="utf-8")
-    name = f"nano-swe-{run_id.lower()}"
+    name = f"nano-mle-{run_id.lower()}"
     metadata = {
         "run_id": run_id,
         "run_name": args.run_name,
