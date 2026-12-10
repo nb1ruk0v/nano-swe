@@ -16,7 +16,7 @@ import uuid
 from time import perf_counter
 
 from holdout import load_split, score_submission, sha256
-from run_tracking import EXPERIMENT_PROMPT
+from run_tracking import EXPERIMENT_PROMPT, json_lines
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -139,23 +139,49 @@ def container_args(
     return [*args, image]
 
 
+def evaluate_submission(split, submission):
+    try:
+        auc = score_submission(split, submission)
+        return {"status": "scored", "holdout_auc": auc, "submission_sha256": sha256(submission)}
+    except (OSError, ValueError, csv.Error) as exc:
+        return {"status": "error", "holdout_auc": None, "reason": str(exc)}
+
+
 def evaluate_run(split, destination, *, exported, agent_exit_code):
-    submission = destination / "workspace" / "submission.csv"
+    workspace = destination / "workspace"
+    iterations = {}
     result = {
         "run_id": destination.name,
         "holdout_version": split.version,
         "holdout_auc": None,
         "rows": split.rows,
+        "iterations": iterations,
     }
     if agent_exit_code != 0 or not exported:
         reason = "Агент не завершился успешно" if agent_exit_code != 0 else "Не удалось экспортировать workspace"
         result.update(status="skipped", reason=reason)
     else:
-        try:
-            auc = score_submission(split, submission)
-            result.update(status="scored", holdout_auc=auc, submission_sha256=sha256(submission))
-        except (OSError, ValueError, csv.Error) as exc:
-            result.update(status="error", reason=str(exc))
+        result.update(evaluate_submission(split, workspace / "submission.csv"))
+
+    if exported:
+        config = next(
+            (
+                row["config"]
+                for row in json_lines(destination / "trace.jsonl")
+                if row.get("event") == "run_config"
+            ),
+            {},
+        )
+        count = config.get("iterations")
+        if type(count) is int and count > 0:
+            for number in range(1, count + 1):
+                submission = workspace / f"submission_iter{number}.csv"
+                if submission.exists():
+                    evaluation = evaluate_submission(split, submission)
+                else:
+                    evaluation = {"status": "missing", "holdout_auc": None, "reason": f"Нет файла {submission.name}"}
+                iterations[str(number)] = evaluation
+
     (destination / "evaluation.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return result
 
@@ -168,7 +194,7 @@ def main():
     inputs = parser.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--input-dir", type=Path, help="Dedicated directory of task files; all contents are copied")
     inputs.add_argument(
-        "--holdout-dir", type=Path, help="Prepared split. Uses its own task.txt and scores submission.csv on the host"
+        "--holdout-dir", type=Path, help="Prepared split. Uses its own task.txt and scores submissions on the host"
     )
     parser.add_argument("--runs-dir", type=Path, default=REPO / "runs")
     parser.add_argument(
@@ -334,6 +360,11 @@ def main():
                     evaluation = evaluate_run(
                         split, destination, exported=exported, agent_exit_code=metadata.get("exit_code")
                     )
+                    for number, iteration in evaluation["iterations"].items():
+                        if iteration["status"] == "scored":
+                            print(f"Итерация {number} · Holdout ROC-AUC: {iteration['holdout_auc']:.6f}", flush=True)
+                        else:
+                            print(f"Итерация {number} · {iteration['reason']}", file=sys.stderr)
                     if evaluation["status"] == "scored":
                         print(f"Holdout ROC-AUC: {evaluation['holdout_auc']:.6f}", flush=True)
                     elif evaluation["status"] == "error":

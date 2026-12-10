@@ -193,6 +193,10 @@ def build_summary(directory, *, leakage_detected=None):
         results[f"iteration_{iteration}_auc"] = (
             selected["oof_auc"] if selected and selected["iteration"] <= iteration else None
         )
+    for iteration, entry in evaluation.get("iterations", {}).items():
+        results[f"iteration_{iteration}_holdout_auc"] = (
+            entry.get("holdout_auc") if entry.get("status") == "scored" else None
+        )
     fits = [entry["model_fits"] for entry in attempts]
     resources["model_fits"] = sum(fits) if experiments and None not in fits else None
     if metadata.get("duration_minutes") is not None:

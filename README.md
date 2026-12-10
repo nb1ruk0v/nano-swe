@@ -116,13 +116,13 @@ bash scripts/run_tasks.sh
 
 To run one split, use `bash scripts/run_tasks.sh task-001` or pass its
 `--holdout-dir` to `scripts/run_task.py`. The agent selects its final model
-using training validation and saves the predicted probabilities as
-`/workspace/submission.csv`. After the agent finishes and the workspace is
-exported, the host matches the predictions to the private labels by `id`
-and writes ROC-AUC to `runs/<run_id>/evaluation.json`.
-Invalid submissions produce an error record. Failed agent runs and failed
-exports produce a skipped record. The sequence stops if a launcher exits
-with an error.
+using training validation and saves predictions as `/workspace/submission_iterN.csv`
+for each iteration and `/workspace/submission.csv` for the final model. After
+export, the host matches predictions to private labels by `id` and records
+ROC-AUC and any missing or invalid iteration files in `runs/<run_id>/evaluation.json`.
+Available iteration files are scored after a failed agent run if export succeeds.
+Final scoring requires a successful agent run and export. The sequence stops
+if a launcher exits with an error.
 
 ### Trackio
 
@@ -142,8 +142,9 @@ TRACKIO_DIR="$PWD/runs/.trackio" .venv/bin/trackio show --project nano-swe
 
 In the dashboard, group by task and compare OOF, holdout and resource metrics
 across runs. Each run has an experiments table when its executors supply
-`workspace/experiments.jsonl`. AUC for each iteration comes from its selected
-experiment, while holdout AUC comes only from the host's `evaluation.json`.
+`workspace/experiments.jsonl`. Compare `results/iteration_N_auc` for the chosen
+experiment's OOF score with `results/iteration_N_holdout_auc` from the host's
+`evaluation.json`. `results/holdout_auc` records the final submission's score.
 Trackio also logs the configured cycle count as `resources/iterations`.
 Unknown values are stored as null in the local summary. Token and cost totals
 require complete usage data from the provider. The sleep count covers explicit
@@ -177,7 +178,7 @@ After committing and reviewing the release changes, tag that commit. For
 the current project version, the tag command is:
 
 ```bash
-git tag -a v0.2.0 -m "nano-swe 0.2.0"
+git tag -a v0.2.1 -m "nano-swe 0.2.1"
 ```
 
 Push that tag and select it when creating the corresponding GitHub Release.

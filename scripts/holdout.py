@@ -1,4 +1,4 @@
-"""Prepare local benchmark inputs and score the final submission on the host."""
+"""Prepare local benchmark inputs and score submissions on the host."""
 
 import argparse
 import csv
@@ -205,7 +205,7 @@ def score_submission(split: HoldoutSplit, submission: Path) -> float:
     if scores.keys() != labels.keys():
         missing = len(labels.keys() - scores.keys())
         extra = len(scores.keys() - labels.keys())
-        raise ValueError(f"Набор id в submission.csv отличается от holdout: пропущено {missing}, лишних {extra}")
+        raise ValueError(f"Набор id в {submission.name} отличается от holdout: пропущено {missing}, лишних {extra}")
 
     # AUC is the fraction of correctly ordered positive-negative pairs, with half credit for ties.
     negatives_below = positives = twice_wins = 0

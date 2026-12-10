@@ -36,8 +36,8 @@ class HoldoutTests(unittest.TestCase):
         with path.open(newline="", encoding="utf-8") as file:
             return list(csv.DictReader(file))
 
-    def write_submission(self, rows):
-        with self.submission.open("w", newline="", encoding="utf-8") as stream:
+    def write_submission(self, rows, path=None):
+        with (path or self.submission).open("w", newline="", encoding="utf-8") as stream:
             writer = csv.writer(stream)
             writer.writerow(["is_fraud", "id"])
             writer.writerows(rows)
@@ -91,3 +91,36 @@ class HoldoutTests(unittest.TestCase):
         result = evaluate_run(self.split, self.run_dir, exported=True, agent_exit_code=1)
         self.assertEqual(result["status"], "skipped")
         self.assertIsNone(result["holdout_auc"])
+
+    def test_scores_exported_iterations_independently_of_final_submission(self):
+        trace = {"event": "run_config", "config": {"iterations": 3}}
+        (self.run_dir / "trace.jsonl").write_text(json.dumps(trace) + "\n", encoding="utf-8")
+        rows = [(row["is_fraud"], row["id"]) for row in self.labels]
+        self.write_submission(rows, self.submission.with_name("submission_iter1.csv"))
+        self.write_submission(rows[:-1], self.submission.with_name("submission_iter3.csv"))
+        self.write_submission(rows, self.submission.with_name("submission_iter4.csv"))
+        self.write_submission([(0.5, row_id) for _, row_id in rows])
+
+        result = evaluate_run(self.split, self.run_dir, exported=True, agent_exit_code=0)
+        self.assertEqual(result["holdout_auc"], 0.5)
+        iterations = result["iterations"]
+        self.assertEqual({number: entry["status"] for number, entry in iterations.items()}, {
+            "1": "scored", "2": "missing", "3": "error",
+        })
+        self.assertEqual(iterations["1"]["holdout_auc"], 1.0)
+        self.assertNotEqual(iterations["1"]["submission_sha256"], result["submission_sha256"])
+        self.assertIn("submission_iter3.csv", iterations["3"]["reason"])
+        self.assertEqual(json.loads((self.run_dir / "evaluation.json").read_text()), result)
+
+        self.submission.unlink()
+        result = evaluate_run(self.split, self.run_dir, exported=True, agent_exit_code=0)
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["iterations"], iterations)
+
+        result = evaluate_run(self.split, self.run_dir, exported=True, agent_exit_code=1)
+        self.assertEqual(result["status"], "skipped")
+        self.assertEqual(result["iterations"], iterations)
+
+        result = evaluate_run(self.split, self.run_dir, exported=False, agent_exit_code=0)
+        self.assertEqual(result["status"], "skipped")
+        self.assertEqual(result["iterations"], {})

@@ -83,6 +83,12 @@ class RunTrackingTests(unittest.TestCase):
 
     def test_summary_and_trackio_cover_all_configured_iterations(self):
         self.write_jsonl("trace.jsonl", [{"event": "run_config", "config": {"iterations": 4}}])
+        self.write_json("evaluation.json", {"status": "skipped", "iterations": {
+            "1": {"status": "scored", "holdout_auc": 0.78},
+            "2": {"status": "missing"},
+            "3": {"status": "scored", "holdout_auc": 0.81},
+            "4": {"status": "error"},
+        }})
         self.write_jsonl("workspace/experiments.jsonl", [
             {"type": "experiment", "experiment_id": "base", "iteration": 1,
              "role": "baseline", "status": "completed", "oof_auc": 0.8, "model_fits": 5},
@@ -94,6 +100,8 @@ class RunTrackingTests(unittest.TestCase):
             "baseline_auc": 0.8, "holdout_auc": None,
             "iteration_1_auc": 0.8, "iteration_2_auc": None,
             "iteration_3_auc": 0.8, "iteration_4_auc": None,
+            "iteration_1_holdout_auc": 0.78, "iteration_2_holdout_auc": None,
+            "iteration_3_holdout_auc": 0.81, "iteration_4_holdout_auc": None,
         })
 
         trackio = Mock()
@@ -105,6 +113,9 @@ class RunTrackingTests(unittest.TestCase):
         metrics = trackio.log.call_args.args[0]
         self.assertEqual(metrics["resources/iterations"], 4)
         self.assertEqual(metrics["results/iteration_3_auc"], 0.8)
+        self.assertEqual(metrics["results/iteration_1_holdout_auc"], 0.78)
+        self.assertEqual(metrics["results/iteration_3_holdout_auc"], 0.81)
+        self.assertNotIn("results/iteration_2_holdout_auc", metrics)
 
 
 class AgentVersionTests(unittest.TestCase):
